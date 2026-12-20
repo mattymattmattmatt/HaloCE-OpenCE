@@ -19,7 +19,7 @@ GAME_MANAGER_FUNCTIONS = ("network_game_invalidate_player", "network_player_is_v
 # a fault in network_game_server_port_bots, and the case that must catch it
 NEGATIVE_CONTROLS = {
     "bots-in-any-gametype": (("if (server->game.variant.game_engine_index == game_engine_slayer)", "if (TRUE)"),
-    "bots-in-any-gametype": ((" && server->game.variant.game_engine_index == game_engine_slayer", ""), "slayer-only"),
+                             "slayer-only"),
     "bots-once-started": (("server->state != _network_game_server_state_pregame || server->sent_start_game_message",
                            "server->state != _network_game_server_state_pregame"), "not-once-started"),
     "teams-not-evened": (("team_counts[1] < team_counts[0] ? 1 : 0", "1"), "even"),
