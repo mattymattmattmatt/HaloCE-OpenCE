@@ -9,9 +9,13 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
@@ -24,7 +28,7 @@ import java.nio.charset.StandardCharsets;
 import org.libsdl.app.SDLActivity;
 
 /**
- * The game: SDL3's activity, running libmain.so (port/android/host), which
+ * The game: SDL3's activity, running libopence.so (port/android/host), which
  * loads the game image from the APK's assets.
  */
 public class HaloActivity extends SDLActivity {
@@ -172,7 +176,7 @@ public class HaloActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[] { "SDL3", "main" };
+        return new String[] { "SDL3", "opence" };
     }
 
     @Override
@@ -187,10 +191,31 @@ public class HaloActivity extends SDLActivity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         preferHighestRefreshRate();
+        hideSystemBars();
         trackGestureInsets();
         acquireMulticastLock();
         // a new version looked for while the game starts
         Updater.start(this);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (touchControls != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0
+                && (event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+                    || event.isFromSource(InputDevice.SOURCE_DPAD))) {
+            touchControls.controllerUsed();
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (touchControls != null && event.getActionMasked() == MotionEvent.ACTION_MOVE
+                && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            touchControls.controllerMoved(event);
+        }
+        return super.dispatchGenericMotionEvent(event);
     }
 
     /** the system's file picker, for the touch layout; no storage permission */
@@ -321,6 +346,8 @@ public class HaloActivity extends SDLActivity {
             else
                 touchControls.stopDeviceInput();
         }
+        if (hasFocus)
+            hideSystemBars();
         super.onWindowFocusChanged(hasFocus);
     }
 
@@ -397,6 +424,38 @@ public class HaloActivity extends SDLActivity {
             // (no Wi-Fi, or not allowed: the local network may miss games)
             multicastLock = null;
         }
+    }
+
+    /**
+     * SDL changes the cutout mode on the window's existing LayoutParams.
+     * Calling setAttributes() notifies the window manager of the change so
+     * the game can fill the status bar area on devices such as the AYN Thor.
+     */
+    @SuppressWarnings("deprecation") // the flags, for ROMs that ignore WindowInsetsController
+    private void hideSystemBars() {
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        int cutout = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (attributes.layoutInDisplayCutoutMode != cutout) {
+            attributes.layoutInDisplayCutoutMode = cutout;
+            getWindow().setAttributes(attributes);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
     /**

@@ -382,12 +382,12 @@ symbols in this file:
 #include "network_coop.h"
 #include "coop_scripts.h" /* port: port/linux/game/coop_scripts.c */
 #include "network_voice.h" /* port: port/linux/game/network_voice.c */
+#include "talking_timer.h" /* port: port/linux/game/talking_timer.c */
 #include "network_chat.h" /* port: port/linux/game/network_chat.c */
-#include "network_aim_assist.h" /* port: port/linux/game/network_aim_assist.c */
-#include "network_shield_effects.h" /* port: port/linux/game/network_shield_effects.c */
-#include "network_riding_map.h" /* port: port/linux/game/network_riding_map.c */
+#include "network_host_policy.h" /* port: port/linux/game/network_host_policy.c */
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 #include "manual_respawn.h" /* port: port/linux/game/manual_respawn.c */
+#include "discord_presence.h" /* port: port/linux/game/discord_presence.c */
 #include "profile_sections.h" /* port: port/linux/include/profile_sections.h */
 #ifdef HALO_PROFILE
 #include "profile_trace.h" /* port: port/linux/src/profile_trace.c */
@@ -411,6 +411,7 @@ symbols in this file:
 #include "mcc_main.h" /* port: port/linux/game/mcc_main.h */
 #include "custom_edition_maps.h" /* port: main_script_map_name, a Custom Edition campaign's maps */
 #include "view_fov.h" /* port: display.fov, before the projection and culling */
+#include "draw_distance.h" /* port: port/linux/game/draw_distance.c */
 
 #if defined(HALO_WINDOWS) || defined(HALO_ANDROID) || defined(__linux__)
 #define HALO_NATIVE_BUILD_INFO 1
@@ -1294,6 +1295,7 @@ void set_window_camera_values(
 
 	window->rasterizer_camera.mirrored = FALSE;
 	window->rasterizer_camera.z_near = rasterizer_globals.near_clip_distance;
+	draw_distance_update(); /* port: display.draw_distance, when it has changed */
 	window->rasterizer_camera.z_far = rasterizer_globals.far_clip_distance;
 	if (!debug_render_freeze)
 		window->render_camera = window->rasterizer_camera;
@@ -1562,8 +1564,9 @@ static void main_new_map(
 	}
 	else
 	{
-		/* port: an MCC map that fails to load goes back to the menus (mcc_main.c) */
-		if (mcc_main_load_failed(options->map_name))
+		/* port: failed imports return to the menus (mcc_main.c, custom_edition_errors.c) */
+		if (mcc_main_load_failed(options->map_name) ||
+			custom_edition_load_failed(options->map_name, FALSE))
 			return;
 		error(_error_immediate, "game_load() failed.");
 	}
@@ -2024,6 +2027,13 @@ void main_roll_credits(
 	/* port: standalone MCC scenarios finish through their own menu transition. */
 	if (mcc_main_map_completed())
 		return;
+	/* port: a standalone Custom Edition level has no Xbox credits.
+	   Leave the menu's pending texture reads alone. */
+	if (custom_edition_cache_tags_loaded())
+	{
+		main_goto_main_menu();
+		return;
+	}
 	error(_error_silent, "congratulations, you won the game!");
 	main_menu_load();
 	game_end_credits_start();
@@ -3066,6 +3076,7 @@ static void main_reset_map_private(
 		create_local_players();
 		game_time_start();
 		game_initial_pulse();
+		discord_presence_level_restarted(); /* port: time the new run of the same level */
 		ui_widgets_disable_pause_game(30);
 
 		main_globals.reset_map = FALSE;
@@ -3738,16 +3749,17 @@ static boolean main_loop_iteration(
 			server_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* port: voice chat, in the lobby and in game (port/linux/game/network_voice.c) */
 			network_voice_update();
-			/* port: apply and replicate the host's mouse aim-assist policy. */
-			network_aim_assist_update();
-			/* port: the host's shield effects, for every machine (port/linux/game/network_shield_effects.c) */
-			network_shield_effects_update();
-			/* port: the map's riding choice, for every machine (port/linux/game/network_riding_map.c) */
-			network_riding_map_update();
+			/* port: the talking timer (port/linux/game/talking_timer.c) */
+			talking_timer_update();
+			/* port: replicate host policies (aim assist, shield effects, riding)
+			(port/linux/game/network_host_policy.c) */
+			network_host_policy_update();
 			/* port: map sharing, in the lobby and in game (port/linux/game/map_share.c) */
 			map_share_update();
 			/* port: network games' text chat (port/linux/game/network_chat.c) */
 			network_chat_update();
+			/* port: what Discord shows is played (port/linux/game/discord_presence.c) */
+			discord_presence_update(main_globals.main_menu_scenario_loaded);
 			profile_scope_enter(main_network_start_frame_section)
 			connection = main_globals.connection;
 			if (connection==_game_connection_network_client)

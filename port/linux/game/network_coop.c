@@ -82,6 +82,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
 #include "devices/devices.h"
+#include "editor/editor_stubs.h"
 #include "effects/effect_definitions.h"
 #include "effects/player_effects.h"
 #include "game/game.h"
@@ -96,6 +97,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -1990,12 +1992,25 @@ static void client_apply_attach(
 	long child_index = object_find((short)PIN(event->reals[0], -1.0f, 32767.0f), event->target, event->tag_index,
 		_object_mask_all);
 	long ancestor_index;
+	boolean off_map;
 
 	if (parent_index == NONE || child_index == NONE || parent_index == child_index)
 		return;
 	/* a resent attach this machine already has */
 	if (event->type == _coop_attach && object_get(child_index)->object.parent_object_index == parent_index)
 		return;
+	/* an item an update called carried is off the map and hidden here
+	(network_objects.c). One in a unit's inventory here waits for that unit's
+	next inventory. Any other goes back on the map for the attach, as an object
+	state would put it back; an inventory that takes it later takes it off
+	again. (objects_scripting_attach leaves a child with a parent as it is) */
+	off_map = event->type == _coop_attach && object_get(child_index)->object.parent_object_index == NONE &&
+		!TEST_FLAG(object_get(child_index)->object.flags, _object_connected_to_map_bit);
+	if (off_map && TEST_FLAG(_object_mask_item, object_get(child_index)->object.type) &&
+		TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+	{
+		return;
+	}
 	/* (not to one of its own children, which objects.c cannot do: copies
 	of the hierarchy that differ here, or a host's mistake) */
 	for (ancestor_index = object_get(parent_index)->object.parent_object_index; event->type == _coop_attach &&
@@ -2008,6 +2023,11 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		if (off_map)
+		{
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}
@@ -2246,6 +2266,7 @@ void network_coop_new_game(
 	host_looping_sound_count = 0;
 	client_looping_sounds.count = 0;
 	coop_sound_sync_reset();
+	coop_spectate_reset();
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
 	skip_vote_clear();
@@ -2608,6 +2629,46 @@ boolean network_game_port_vehicle_riding(
 	struct network_game *game = network_game_get_game();
 
 	return game && TEST_FLAG(game->cooperative_flags, _network_game_cooperative_vehicle_riding_bit);
+}
+
+boolean network_game_port_enemy_vehicle_entry_enabled(
+	struct network_game const *game)
+{
+	boolean enabled = FALSE;
+
+	if (game->variant.game_engine_index != game_engine_none)
+	{
+		if (halo_server_mode() && config_boolean("server.enemy_vehicle_entry_override_gametype"))
+			enabled = config_boolean("server.enemy_vehicle_entry") != 0;
+		else
+			enabled = TEST_FLAG(game->variant.universal_variant.flags, _game_variant_enemy_vehicle_entry_bit);
+	}
+	return enabled;
+}
+
+/* The decision is fixed for the round, including for late arrivals. */
+void network_game_port_enemy_vehicle_entry_start(
+	struct network_game *game)
+{
+	boolean enabled = network_game_port_enemy_vehicle_entry_enabled(game);
+
+	SET_FLAG(game->cooperative_flags, _network_game_enemy_vehicle_entry_bit, enabled);
+}
+
+boolean network_game_port_enemy_vehicle_entry(
+	void)
+{
+	short connection = game_connection();
+	struct network_game *game;
+
+	if (!game_engine_running() || game_in_editor())
+		return FALSE;
+	if (connection == _game_connection_local)
+		return TEST_FLAG(game_engine_get_variant()->universal_variant.flags, _game_variant_enemy_vehicle_entry_bit);
+	if (connection != _game_connection_network_server && connection != _game_connection_network_client)
+		return FALSE;
+	game = network_game_get_game();
+	return game && TEST_FLAG(game->cooperative_flags, _network_game_enemy_vehicle_entry_bit);
 }
 
 boolean network_coop_devices_remote(
@@ -3362,6 +3423,7 @@ the host's comparison baselines: treating a restored device as newly loaded
 would suppress the state clients need. Checkpoint and session metadata stay. */
 void network_coop_reset_recovery(void)
 {
+	coop_spectate_reset();
 	if (coop_client())
 	{
 		client_stop_script_sounds();
@@ -3602,7 +3664,7 @@ void network_coop_handle_object_transforms(
 			real_vector3d before_forward = object_get(object_index)->object.forward;
 			real_vector3d before_up = object_get(object_index)->object.up;
 
-			object_set_position(object_index, &transform->position, &forward, &up);
+			network_objects_set_position(object_index, &transform->position, &forward, &up);
 			network_objects_vehicle_written(object_index, &before, &before_forward, &before_up, _network_vehicle_write_coop);
 		}
 	}
