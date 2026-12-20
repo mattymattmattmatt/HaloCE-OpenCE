@@ -3788,7 +3788,6 @@ static void choose_clear_scissor_origin(const char *renderer)
 }
 
 static GLuint create_sequential_quad_buffer(void);
-#endif
 
 static void gl_initialize(void)
 {
