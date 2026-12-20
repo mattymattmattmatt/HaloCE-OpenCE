@@ -3052,7 +3052,7 @@ static void config_load(void)
 			else if (can_write)
 			{
 				const char *current = upgraded ? upgraded : text;
-				completed = config_add_missing(current, result.toptab);
+				char *completed = config_add_missing(current, result.toptab);
 				/* (the migrated level written as it was, not at the default) */
 				if (completed && gore_level_migrated && strcmp(gore_level_migrated, "heavy"))
 				{
