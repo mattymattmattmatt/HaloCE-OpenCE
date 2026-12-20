@@ -67,6 +67,7 @@ symbols in this file:
 #include "render_particles.h"
 #include "objects.h"
 #include "render_sprite.h"
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 #include "scenario.h"
 #include "structure_bsp_definitions.h"
 #include "effects/player_effects.h"
@@ -91,6 +92,7 @@ symbols in this file:
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
+#include "network_chat.h" /* port: port/linux/game/network_chat.c */
 
 /* ---------- constants */
 
@@ -225,6 +227,8 @@ static void render_nonplayer_frame(
 	case 1:
 		halo_screen_ui_offset(TRUE);
 		game_engine_nonplayer_post_rasterize();
+		/* port: a network game's text chat over its carnage report */
+		network_chat_draw_screen();
 		halo_screen_ui_offset(FALSE);
 		break;
 
@@ -266,6 +270,8 @@ void render_frame_pregame(
 	halo_screen_ui_offset(TRUE);
 	stereo_ui_begin(&window->rasterizer_camera.viewport_bounds); /* port: an eye's menu squeezed into its half (stereo.c) */
 	render_ui_widgets(0, &window->rasterizer_camera.viewport_bounds);
+	/* port: a network game's text chat over its lobby's menus */
+	network_chat_draw_screen();
 	stereo_ui_end();
 	halo_screen_ui_offset(FALSE);
 	bink_playback_render();
@@ -323,6 +329,7 @@ static void render_window(
 
 	profile_render_window_start(TRUE);
 	render.scene_index++;
+	render.first_person_legs_unit_index = NONE; /* port: a new view, including mirrors and split screen */
 	memset(&parameters, 0, sizeof(parameters));
 
 	render.local_player_index = local_player_index;
@@ -346,9 +353,15 @@ static void render_window(
 		render_sky();
 		first_person_weapon_render_update();
 		lights_preprocess_scene();
+		/* port: feature-owned depth maps after submission, before lighting.
+		The original Classic shadow passes remain unchanged. */
+		modern_shadows_prepare(rasterizer_target == _render_target_primary);
 		render_objects();
 		structure_render_preprocess();
+		/* port: identify world receivers without modifying model lighting. */
+		modern_shadows_environment_receivers(rasterizer_target == _render_target_primary);
 		structure_render_lightmaps();
+		modern_shadows_environment_receivers(FALSE);
 		rasterizer_lens_flares_submit_occlusion_tests();
 		render_object_shadows();
 		lights_render_diffuse();
@@ -423,6 +436,12 @@ static void render_window(
 		(display.anti_aliasing), before the HUD and menus are drawn over it */
 		if (rasterizer_target == _render_target_primary)
 		{
+			/* port: bloom on the world's highlights before drawing the HUD */
+			halo_screen_bloom(
+				rasterizer_camera->viewport_bounds.x0,
+				rasterizer_camera->viewport_bounds.y0,
+				rasterizer_camera->viewport_bounds.x1,
+				rasterizer_camera->viewport_bounds.y1);
 			halo_screen_tone_map(
 				rasterizer_camera->viewport_bounds.x0,
 				rasterizer_camera->viewport_bounds.y0,
@@ -440,6 +459,8 @@ static void render_window(
 		halo_screen_ui_offset_view(rasterizer_camera->viewport_bounds.x1 - rasterizer_camera->viewport_bounds.x0);
 		stereo_ui_begin(&rasterizer_camera->viewport_bounds); /* port: an eye's menu squeezed into its half (stereo.c) */
 		render_ui_widgets(local_player_index, &rasterizer_camera->viewport_bounds);
+		/* port: a network game's text chat over its lobby's menus */
+		network_chat_draw_screen();
 		stereo_ui_end();
 		halo_screen_ui_offset(FALSE);
 	}
@@ -630,6 +651,7 @@ void render_frame(
 	/* continuous between ticks (render_interpolation.c) */
 	parameters.game_time_sec = render_interpolation_game_time_sec(game_time_get());
 	rasterizer_frame_begin(&parameters);
+	shield_look_update(); /* port: one shield policy for all views in the frame */
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)

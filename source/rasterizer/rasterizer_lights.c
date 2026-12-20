@@ -103,6 +103,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "main/main.h"
 #include "view_fov.h" /* port: port/linux/game/view_fov.c */
+#include "flare_visibility.h" /* port: port/linux/src/d3d8_gl.c */
 
 /* ---------- constants */
 
@@ -650,6 +651,22 @@ void rasterizer_lights_reset_for_new_map(
 	return;
 }
 
+/* port: a structure bsp switched to. Its lens flare markers keep their
+visibility by their index in the bsp, which the old bsp's markers at those
+indices had left (a10's switch to the bridge carried 15 lit ones over): a
+marker at an index the old bsp had seen lit could be drawn, behind a wall of
+the new bsp, until its own occlusion test was read, which right after a
+loading screen takes the GPU some frames. They are seen again from none, as
+on a new map, and their slots taken anew (lens_flare_occlusion_test_index). */
+void rasterizer_lights_reset_for_new_structure_bsp(
+	void)
+{
+	memset(local_lens_flare_occlusion_test_results2, 0, sizeof(local_lens_flare_occlusion_test_results2));
+	memset(lens_flare_occlusion_slots, 0, sizeof(lens_flare_occlusion_slots));
+
+	return;
+}
+
 void rasterizer_lens_flare_submit(
 	struct rasterizer_lens_flare_submit_parameters const *parameters)
 {
@@ -984,6 +1001,9 @@ void rasterizer_lens_flares_submit_occlusion_tests(
 	{
 		short lens_flare_index;
 
+#ifndef HALO_GLES
+		xgpu_begin_flare_visibility(local_lens_flare_count); /* port: choose the query path for this pass */
+#endif
 		rasterizer_widget_begin(
 			_widget_type_internal_occlusion_test,
 			FLAG(_rasterizer_widget_z_enable_bit));
@@ -1005,7 +1025,12 @@ void rasterizer_lens_flares_submit_occlusion_tests(
 
 				/* port: the first-person weapon's projection (view_fov.c) */
 				if (first_person)
+				{
+#ifndef HALO_GLES
+					xgpu_draw_flare_visibility(); /* port: finish the previous projection */
+#endif
 					viewmodel_projection_begin();
+				}
 
 				switch (definition->occlusion_offset_direction)
 				{
@@ -1045,10 +1070,18 @@ void rasterizer_lens_flares_submit_occlusion_tests(
 						local_lens_flare_occlusion_tests[lens_flare_index]);
 
 				if (first_person)
+				{
+#ifndef HALO_GLES
+					xgpu_draw_flare_visibility(); /* port: while the weapon projection is active */
+#endif
 					viewmodel_projection_end();
+				}
 			}
 		}
 
+#ifndef HALO_GLES
+		xgpu_draw_flare_visibility(); /* port: this window's remaining rectangles */
+#endif
 		rasterizer_widget_end();
 	}
 

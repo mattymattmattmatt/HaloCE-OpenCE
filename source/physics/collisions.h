@@ -54,6 +54,8 @@ enum
 	/* port: no players' bipeds (a player's own movement in a co-op game
 	without player collisions: network_coop_player_collisions) */
 	_collision_test_skip_player_bipeds_bit,
+	/* port: allow Forge Monitor raycasts to hit Phased objects */
+	_collision_test_forge_phased_objects_bit,
 
 	NUMBER_OF_COLLISION_TEST_FLAGS,
 
@@ -138,6 +140,15 @@ boolean collision_test_pill_new(
 	real radius,
 	long ignore_object_index,
 	struct collision_result *collision);
+/* port: whether anything is in the vector's way, from a test that ends at
+its first hit (collisions.c) */
+boolean collision_port_test_vector_blocked(
+	unsigned long flags,
+	real_point3d const *point,
+	real_vector3d const *vector,
+	long ignore_object_index,
+	struct collision_result *collision);
+
 boolean collision_test_vector(
 	unsigned long flags,
 	real_point3d const *point,

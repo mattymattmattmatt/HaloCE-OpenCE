@@ -557,7 +557,9 @@ void first_person_weapon_draw(
 							&model_effect,
 							first_person_weapon->weapon_index,
 							0,
-							FLAG(_render_model_first_person_bit));
+							FLAG(_render_model_first_person_bit) |
+							/* port: only the held flag, never the hands */
+							model_flag_team_flags(weapon->definition_index, &weapon->object));
 					}
 
 					if (first_person_weapon->hands_node_remapping_table_valid &&
@@ -1081,6 +1083,12 @@ static void first_person_weapon_set_state(
 							first_person_weapon_start_interpolation(
 								local_player_index,
 								interpolation_frame_count);
+						}
+						else
+						{
+							/* port: not blended into, the pose cuts: so is it drawn
+							between ticks (render_interpolation.c) */
+							render_interpolation_first_person_cut(local_player_index);
 						}
 						first_person_weapon->state= new_state;
 						first_person_weapon->state_animation.index= animation_index;
@@ -2417,3 +2425,6 @@ static short first_person_weapon_index_from_unit_index(
 
 	return NONE;
 }
+
+/* port: read-only access to private poses for optional shadow casting. */
+#include "modern_shadows_first_person.inl"
