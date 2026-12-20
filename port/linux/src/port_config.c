@@ -488,6 +488,7 @@ static const struct config_setting config_settings[] =
 		"them. The menus take taps in any case. On Android, the carnage\n"
 		"report's CONTINUE and LEAVE buttons follow the same rule (otherwise\n"
 		"it shows its A and B prompt)." },
+#endif
 	{ "input.gyroscope", _config_boolean, "false", NULL, _environment_value, _platform_android,
 		"Aim by turning the phone (its gyroscope), with a controller or the\n"
 		"touch controls. The touch controls' options switch it too: the two\n"
