@@ -94,6 +94,8 @@ static int WriteFile(HANDLE file,void const *buffer,unsigned long size,unsigned 
 }
 static void cached_map_file_invalidate(short index){map_files[index].file=INVALID_HANDLE_VALUE;}
 
+/* gore mod: map sharing can hold a load back (map_share.c) */
+static boolean map_share_blocks_load(char const *name){(void)name;return FALSE;}
 #include "under_test.inc"
 
 /* both cache files hold a map, on the disc and in memory */

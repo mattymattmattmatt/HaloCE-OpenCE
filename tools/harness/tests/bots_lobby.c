@@ -50,6 +50,7 @@ struct network_game_server
 };
 
 /* the world the lobby asks */
+static boolean local_game;
 static long wanted;
 static short teams_setting;
 static long sends;
@@ -61,12 +62,12 @@ static struct
 	int game_player_count, game_player_maximum, game_bot_count;
 } p2p;
 
-static boolean network_game_is_splitscreen_local(void) { return local_game; }
 static struct network_game_server *global_network_game_server_get(void) { return &server; }
 #define NETWORK_GAME_SERVER_NAME_TEXT_SIZE 16
 #define network_game_server_client_machine_is_loaded(server,machine) FALSE
 #define network_game_server_player_name_text(player,name,size) ((name)[0] = 0)
 #define network_chat_player_notice(notice,machine) ((void)0)
+static boolean network_game_is_splitscreen_local(void) { return local_game; }
 static long bots_wanted_count(void) { return wanted; }
 static short bots_teams(void) { return teams_setting; }
 static boolean network_game_player_slot_held(long player_index) { (void)player_index; return FALSE; }
@@ -99,6 +100,7 @@ static void lobby(short game_engine_index, long maximum)
 	server.game.maximum_players = (byte)maximum;
 	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 		network_game_invalidate_player(&server.game.players[index]);
+	local_game = TRUE;
 	teams_setting = _bots_teams_even;
 	sends = 0;
 }
@@ -192,7 +194,8 @@ int main(int argc, char **argv)
 		player(0, 0);
 		wanted = 1;
 		network_game_server_port_bots(&server);
-		local_game = FALSE;
+		/* (hosted games keep their bots: the bot leaves when none are wanted) */
+		wanted = 0;
 		network_game_server_port_bots(&server);
 		/* Even the same name, machine, controller and slot can belong to a human. */
 		bots_network_player(0, &joining);
