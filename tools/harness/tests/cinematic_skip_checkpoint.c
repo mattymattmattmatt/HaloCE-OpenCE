@@ -36,6 +36,7 @@ static struct
 	long ticks_unable_to_save;
 	short safe_intervals;
 	short switch_to_structure_bsp_index;
+	boolean lost_map;
 } main_globals;
 static long main_save_last_tick;
 static boolean debug_game_save;
@@ -68,6 +69,8 @@ static void players_note_checkpoint(void){}
 static void hud_autosave(boolean on){(void)on;}
 #define console_printf(...) ((void)0)
 
+/* gore mod: manual respawn (manual_respawn.c), off in this test */
+static boolean manual_respawn_applies_now(void){return FALSE;}
 #include "under_test.inc"
 
 /* one frame of one tick (main_loop): its start, the scripts' tick, its end */

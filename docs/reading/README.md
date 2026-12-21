@@ -33,7 +33,12 @@ runtime observations; it does not claim complete campaign playthroughs.
 renderer and its MCC-owned pause footer adapters. It also records the unchanged
 controller, Xbox-menu and disabled-feature paths.
 
+[DualSense feedback](dualsense.md) covers physical trigger mappings, player lights and feedback cleanup.
+
 ## Shared audio processing
+
+[Sound channels and variation selection](audio_channels.md) explains music/speech
+protection, platform pool limits and sound ranges with more than 32 variations.
 
 [Xbox audio processing](xbox_audio.md) covers measured HRTF, reverb, resampling,
 levels and their limitations across all map families.
@@ -41,5 +46,5 @@ levels and their limitations across all map families.
 ## Optional shield presentation
 
 [Arm shields and the visible overshield](shield_presentation.md) explains the
-first-person displacement limit, remaining-layer colors, retained Shield Color
-and Shield Glow, and presentation state at map boundaries.
+first-person displacement limit, remaining-layer colors, Shield Look,
+Shield Glow, and presentation state at map boundaries.
