@@ -47,6 +47,8 @@ same datum index (identifier and all), so that any message can name one:
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "networking/network_game_globals.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "objects/objects.h"
 #include "vehicle_riding.h"
 #include "objects/damage.h"
@@ -644,6 +646,61 @@ boolean network_objects_client_deleting(
 	return objects_client_deleting;
 }
 
+/* the machines place the same scenery before play, but by a BSP switch
+each has drawn different random numbers. Keep the first choice for each
+placement, including the variant the model's regions resolved to. */
+struct scenery_permutation
+{
+	long definition_index;
+	short variant_number;
+	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
+};
+
+static struct scenery_permutation scenery_permutations[MAXIMUM_SCENERY_DATUMS_PER_SCENARIO];
+static long scenery_permutation_count;
+
+static void scenery_permutations_new_game(void)
+{
+	struct scenario *scenario = global_scenario_get();
+
+	scenery_permutation_count = 0;
+	if (scenario->structure_bsp_references.count > 1 && game_engine_running() &&
+		network_game_is_active() && !network_game_is_splitscreen_local())
+	{
+		scenery_permutation_count = PIN(scenario->scenery.count, 0, MAXIMUM_SCENERY_DATUMS_PER_SCENARIO);
+		/* (definition_index is NONE until the placement first appears) */
+		csmemset(scenery_permutations, 0xFF, scenery_permutation_count * sizeof(*scenery_permutations));
+	}
+}
+
+void network_objects_preserve_scenery_permutations(
+	short scenery_index,
+	long object_index)
+{
+	struct scenery_permutation *choice;
+	struct object_datum *object;
+
+	if (!VALID_INDEX(scenery_index, scenery_permutation_count))
+		return;
+
+	object = object_get(object_index);
+	if (object->object.type != _object_type_scenery)
+		return;
+
+	choice = &scenery_permutations[scenery_index];
+	if (choice->definition_index != object->definition_index)
+	{
+		choice->definition_index = object->definition_index;
+		choice->variant_number = object->object.variant_number;
+		csmemcpy(choice->region_permutations, object->object.region_permutations, sizeof(choice->region_permutations));
+	}
+	else
+	{
+		object->object.variant_number = choice->variant_number;
+		csmemcpy(object->object.region_permutations, choice->region_permutations, sizeof(choice->region_permutations));
+	}
+}
+
 /* the map's objects placed (game.c): a client's own come from the upper
 half from now on */
 void network_objects_placed(
@@ -841,6 +898,22 @@ static void network_objects_vehicle_writing(
 		biped_riding_vehicle_writing(object_index);
 }
 
+/* object_set_position computes only the object's own nodes, its children's (a held weapon, a seated unit) wait
+for their next update: a frame drawn before that showed them where the object was */
+void network_objects_set_position(
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	long child_index;
+
+	object_set_position(object_index, position, forward, up);
+	for (child_index = object_get(object_index)->object.first_child_object_index; child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+		object_compute_node_matrices_recursive(child_index);
+}
+
 /* (the transform checked) */
 static void distributed_object_move(
 	long object_index,
@@ -863,7 +936,7 @@ static void distributed_object_move(
 	offset.k = object->object.position.z - position->z;
 	distributed_body_unfix_pose(object_index);
 	network_objects_vehicle_writing(object_index, kind);
-	object_set_position(object_index, position, forward, up);
+	network_objects_set_position(object_index, position, forward, up);
 	network_objects_vehicle_written(object_index, &before, &before_forward, &before_up, kind);
 	if (velocity)
 		object->object.translational_velocity = *velocity;
@@ -941,7 +1014,7 @@ boolean network_objects_reconcile(
 		offset.k = object->object.position.z - blended.z;
 		distributed_body_unfix_pose(object_index);
 		network_objects_vehicle_writing(object_index, kind);
-		object_set_position(object_index, &blended, &valid_forward, &valid_up);
+		network_objects_set_position(object_index, &blended, &valid_forward, &valid_up);
 		network_objects_vehicle_written(object_index, &before, &before_forward, &before_up, kind);
 		if (!distributed_object_follows_host(object_index))
 			render_interpolation_correct_object(object_index, &offset);
@@ -2292,6 +2365,18 @@ static void distributed_client_release_item(
 	}
 }
 
+/* deactivates a weapon or rider that distributed_client_delete dropped outside the map,
+after its unit was deleted in another structure bsp.
+objects_update asserts that an active object has a cluster. */
+static void distributed_client_let_go(
+	long object_index)
+{
+	struct object_header_datum *header = object_header_get(object_index);
+
+	if (TEST_FLAG(header->flags, _object_header_active_bit) && header->cluster_index == NONE)
+		object_deactivate(object_index);
+}
+
 /* deletes an object (the host's, on its word, or one the host has not
 told of), undoing what refers to it first */
 static void distributed_client_delete(
@@ -2324,7 +2409,10 @@ static void distributed_client_delete(
 			if (unit->unit.weapon_object_indices[weapon_slot] != NONE &&
 				network_objects_client_has(unit->unit.weapon_object_indices[weapon_slot]))
 			{
+				long weapon_index = unit->unit.weapon_object_indices[weapon_slot];
+
 				unit_network_drop_weapon(object_index, weapon_slot);
+				distributed_client_let_go(weapon_index);
 			}
 		}
 		child_index = unit->object.first_child_object_index;
@@ -2337,6 +2425,7 @@ static void distributed_client_delete(
 				unit_get(child_index)->unit.parent_seat_index != NONE)
 			{
 				unit_exit_seat_end(child_index);
+				distributed_client_let_go(child_index);
 			}
 			child_index = next_index;
 		}
@@ -2892,7 +2981,7 @@ static void distributed_client_note_unsteered_path(
 			real_vector3d before_forward = object->object.forward;
 			real_vector3d before_up = object->object.up;
 
-			object_set_position(object_index, host_position, host_forward, host_up);
+			network_objects_set_position(object_index, host_position, host_forward, host_up);
 			network_objects_vehicle_written(object_index, &before, &before_forward, &before_up, _network_vehicle_write_state);
 		}
 		return;
@@ -3742,7 +3831,7 @@ static void distributed_client_carry_unsteered_vehicles(
 			real_vector3d before_forward = object->object.forward;
 			real_vector3d before_up = object->object.up;
 
-			object_set_position(iterator.index, &position, &forward, &up);
+			network_objects_set_position(iterator.index, &position, &forward, &up);
 			network_objects_vehicle_written(iterator.index, &before, &before_forward, &before_up, _network_vehicle_write_carry);
 		}
 	}
@@ -3812,13 +3901,13 @@ void network_objects_client_tick(
 	mcc_network_client_tick();
 	distributed_client_send_vehicles();
 	distributed_client_carry_unsteered_vehicles();
-	/* (who it is, as its Discord told it, and its build: once its ready went, which makes
-	it a machine the host takes messages of) */
-	if (objects_client_ready_time != NONE)
-	{
-		distributed_client_send_identity();
-		distributed_client_send_build();
-	}
+	/* (who it is, as its Discord told it, and its build: the checkpoint gate above means the
+	host has answered a ready, which makes this a machine it takes messages of. Not
+	"once the ready's time is set": a checkpoint boundary adopted in the same read as
+	the snapshot's end clears that time (network_objects_reverted) with no tick in
+	between to ask again, and both were then never sent) */
+	distributed_client_send_identity();
+	distributed_client_send_build();
 }
 
 /* ---------- the game */
@@ -3902,6 +3991,7 @@ void network_objects_new_game(
 	short machine_index;
 
 	network_objects_reverted();
+	scenery_permutations_new_game();
 	for (absolute_index = 0; absolute_index < MAXIMUM_TRACKED_OBJECTS; absolute_index++)
 	{
 		objects_host_told[absolute_index] = NONE;

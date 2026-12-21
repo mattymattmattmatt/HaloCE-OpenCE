@@ -148,6 +148,7 @@ void xgpu_static_buffers_add(const void *buffers, long count, unsigned long stri
 void xgpu_static_buffers_remove(const void *buffers, long count, unsigned long stride, int indices);
 void xgpu_static_range_add(const void *start, unsigned long size, int indices);
 void xgpu_static_range_remove(const void *start, int indices);
+void xgpu_static_buffers_invalidate(const void *address, unsigned long size);
 #endif
 
 /* ---------- constants */
@@ -614,6 +615,14 @@ void scenario_tags_unload(
 		extern void hud_hires_tags_unloaded(void);
 
 		hud_hires_tags_unloaded();
+	}
+	/* port: the GPU programs drawn with until the next map loads are on no
+	map's list (port/linux/src/d3d8_gl.c): a map that fails to load leaves
+	the last one's list as it was */
+	{
+		extern void program_cache_map_unloaded(void);
+
+		program_cache_map_unloaded();
 	}
 	sound_cache_close();
 	texture_cache_close();
@@ -1209,6 +1218,10 @@ boolean cache_files_give_time_to_precache(
 	be taken for a damaged disc. */
 	if (map_share_downloading(map_name) || map_share_blocks_load(map_name))
 		return FALSE;
+	/* port: a missing Custom Edition file belongs to map admission,
+	   never to the damaged-disc dialog */
+	if (custom_edition_level_name(map_name))
+		return custom_edition_cache_playable(map_name);
 	if (cache_files_precache_map_loaded(map_name))
 	{
 		result = TRUE;
@@ -1265,6 +1278,10 @@ long scenario_tags_load(
 	/* port: the map being loaded, by its name (cache_file_loaded_map_name) */
 	csstrncpy(cache_file_loaded_name, stripped_scenario_name, sizeof(cache_file_loaded_name) - 1);
 	cache_file_loaded_name[sizeof(cache_file_loaded_name) - 1] = 0;
+#ifdef HALO_ANDROID
+	/* port: the next map may reuse any of the previous map's geometry addresses */
+	xgpu_static_buffers_invalidate(NULL, 0);
+#endif
 	texture_cache_open();
 	sound_cache_open();
 	/* port: an MCC map (mcc_maps\<name>) is read and converted by
@@ -1284,6 +1301,15 @@ long scenario_tags_load(
 			{
 				scenario_tags_unload();
 				return NONE;
+			}
+			/* port: the GPU programs the map drew with, loaded ahead
+			(port/linux/src/d3d8_gl.c), as for Xbox maps below; an MCC map's
+			list is its own, not the Xbox map's of its name
+			(the cache key includes the complete package and level path) */
+			{
+				extern void program_cache_map_loaded(const char *map_name);
+
+				program_cache_map_loaded(scenario_name);
 			}
 			/* port: clear prior mods; MCC resources remain authored. */
 			mods_tags_loaded(scenario_name);
@@ -1327,6 +1353,15 @@ long scenario_tags_load(
 
 				hud_hires_tags_loaded(cache_file_globals.tag_header->scenario_tag_index);
 			}
+			/* port: the GPU programs the map drew with, loaded ahead
+			(port/linux/src/d3d8_gl.c), as for Xbox maps below; a Custom
+			Edition map's list is its own, not the Xbox map's of its name
+			(custom_maps\bloodgulch lists as custom_maps_bloodgulch) */
+			{
+				extern void program_cache_map_loaded(const char *map_name);
+
+				program_cache_map_loaded(scenario_name);
+			}
 			/* (and the mods' tags, as below) */
 			{
 				extern void mods_tags_loaded(char const *map_name);
@@ -1335,7 +1370,12 @@ long scenario_tags_load(
 			}
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
-
+		else
+		{
+			/* port: a refused import never reaches scenario_tags_unload */
+			sound_cache_close();
+			texture_cache_close();
+		}
 		return result;
 	}
 	if (cache_file_open(stripped_scenario_name, &cache_file_globals.header))
@@ -1446,6 +1486,13 @@ long scenario_tags_load(
 
 				hud_hires_tags_loaded(cache_file_globals.tag_header->scenario_tag_index);
 			}
+			/* port: the GPU programs the map drew with, loaded ahead of its
+			first frame (port/linux/src/d3d8_gl.c) */
+			{
+				extern void program_cache_map_loaded(const char *map_name);
+
+				program_cache_map_loaded(cache_file_globals.header.name);
+			}
 			/* port: the mods' sounds, bitmaps, text and models played over
 			the map's, last, over the menus' tags too, and with the high-res
 			HUD standing for the map's bitmaps, not a mod's (the main menu's
@@ -1512,11 +1559,23 @@ boolean scenario_structure_bsp_load(
 	tag_cache_base_address = physical_memory_get_tag_cache_base_address();
 	if (!custom_edition_cache_tags_loaded())
 	{
+#ifdef HALO_ANDROID
+		/* port: the clear replaces the whole BSP area, including an older, larger BSP */
+		xgpu_static_buffers_invalidate(tag_cache_base_address + cache_file_globals.header.tag_data_size,
+			0x01600000 - cache_file_globals.header.tag_data_size);
+#endif
 		csmemset(
 			tag_cache_base_address + cache_file_globals.header.tag_data_size,
 			0xCD,
 			0x01600000 - cache_file_globals.header.tag_data_size);
 	}
+#ifdef HALO_ANDROID
+	else
+	{
+		/* port: a Custom Edition BSP loads into its own tag cache */
+		xgpu_static_buffers_invalidate(reference->base_address, (unsigned long)reference->file_size);
+	}
+#endif
 	{
 		boolean read_complete;
 
