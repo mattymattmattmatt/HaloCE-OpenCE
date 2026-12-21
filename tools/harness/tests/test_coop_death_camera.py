@@ -57,8 +57,8 @@ def generated(fault=None):
     if fault == 'line-over-body':
         code = mutated(code, '\tif (watching_body(local_player_index))\n\t\treturn;\n', '')
     if fault == 'old-target':
-        director = mutated(director, '(coop && ((struct dead_camera *)',
-                           '(watched_unit_index != NONE && ((struct dead_camera *)')
+        director = mutated(director, '((coop || watched_unit_index != NONE) &&',
+                           '(watched_unit_index != NONE &&')
     if fault == 'camera-goes-round':
         director = mutated(director, 'if (coop)\n', 'if (FALSE)\n')
     if fault == 'campaign-held':

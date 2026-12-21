@@ -81,6 +81,8 @@ struct halo_menu_widget { const char *setting, *strings, *values; };
 #define platform_display_resolutions(widths,heights,max) 0
 #define pc_menu_custom_reticle_size(value,label,size) 0
 #define pc_menu_custom_draw_distance(value,size) 0
+/* gore mod: setting_write arms campaign allies when bots.coop changes */
+static void coop_allies_arm(void){}
 #include "under_test.inc"
 
 static void check_amd_shadow_menu(void)

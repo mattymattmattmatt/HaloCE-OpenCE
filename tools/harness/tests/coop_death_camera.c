@@ -82,7 +82,7 @@ static boolean game_engine_running(void) { return engine_running; }
 
 /* the director */
 typedef void (*director_camera_update_proc)(void);
-struct director { director_camera_update_proc camera_proc; long camera_data[16]; };
+struct director { director_camera_update_proc camera_proc; long camera_data[16]; boolean debug_controls; };
 static struct director directors[MAXIMUM_LOCAL_PLAYERS];
 static struct director *director_get(short local_player_index) { return &directors[local_player_index]; }
 struct first_person_camera { int unused; };
@@ -109,6 +109,10 @@ static boolean coop_spectating(void) { return coop; }
 static int spectate_camera_calls;
 static void coop_spectate_camera(struct dead_camera *camera) { spectate_camera_calls++; }
 
+/* gore mod: campaign allies (coop_allies.c) and the dead camera count (manual_respawn.c logs it) */
+static long director_port_dead_cameras;
+static long coop_allies_spectate_unit(short local_player_index){(void)local_player_index;return NONE;}
+static boolean coop_allies_spectate_changed(short local_player_index){(void)local_player_index;return FALSE;}
 #include "coop_spectate.inc"
 #include "director.inc"
 

@@ -72,7 +72,8 @@ def test_team_wipe_generated_screen():
     for row in rows:
         # option_bkds draws its lower stroke in units 26 and 27.
         height = int(widgets[row.get('widget')].get('height'))
-        assert height == 28
+        # (eleven rows with Allow Allies: 25 apart, each row no taller)
+        assert height == 25
         assert int(row.get('y')) + height < help_top
     committed = Path(__file__).resolve().parents[3] / 'port/assets/menus/ce' / name
     assert committed.read_text() == text
